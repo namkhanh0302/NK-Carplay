@@ -1,4 +1,5 @@
 #import "CSLayoutEngine.h"
+#import <UIKit/UIKit.h>
 
 static const CGFloat kCSSplitterThickness = 14.0;
 
