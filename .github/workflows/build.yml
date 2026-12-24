@@ -12,14 +12,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build (${{ matrix.scheme }})
-    runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        scheme: [ rootless, roothide ]
-
+  build-all:
+    name: Build rootless & roothide (.deb)
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,7 +23,7 @@ jobs:
         env:
           THEOS: /Users/runner/theos
         run: |
-          git clone --recursive https://github.com/roothide/theos.git "$THEOS"
+          git clone --depth 1 --recursive https://github.com/roothide/theos.git "$THEOS"
           mkdir -p "$THEOS/sdks"
           curl -fsSL -o /tmp/iPhoneOS16.5.sdk.tar.xz \
             "https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz"
@@ -40,17 +35,34 @@ jobs:
         run: |
           brew install ldid dpkg
 
-      - name: Build ${{ matrix.scheme }} .deb package
+      - name: Build rootless .deb package
         run: |
           make clean
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mkdir -p out/rootless
+          cp packages/*.deb out/rootless/
+
+      - name: Build roothide .deb package
+        run: |
+          make clean
+          rm -f packages/*.deb
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+          mkdir -p out/roothide
+          cp packages/*.deb out/roothide/
 
       - name: List built packages
-        run: ls -lh packages/*.deb
+        run: ls -lh out/rootless/*.deb out/roothide/*.deb
 
-      - name: Upload ${{ matrix.scheme }} .deb artifact
+      - name: Upload rootless .deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CarSplit-${{ matrix.scheme }}-deb
-          path: packages/*.deb
+          name: CarSplit-rootless-deb
+          path: out/rootless/*.deb
+          if-no-files-found: error
+
+      - name: Upload roothide .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarSplit-roothide-deb
+          path: out/roothide/*.deb
           if-no-files-found: error
