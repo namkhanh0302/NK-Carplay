@@ -40,9 +40,9 @@
     if (!screen || screen == [UIScreen mainScreen]) return NO;
     SEL cfgSel = NSSelectorFromString(@"displayConfiguration");
     if ([screen respondsToSelector:cfgSel]) {
-        id cfg = ((id (*)(id, SEL))[screen methodForSelector:cfgSel])(screen, cfgSel);
+        FBSDisplayConfiguration *cfg = ((FBSDisplayConfiguration *(*)(id, SEL))[screen methodForSelector:cfgSel])(screen, cfgSel);
         if (cfg && [cfg respondsToSelector:@selector(identity)]) {
-            FBSDisplayIdentity *identity = [cfg identity];
+            FBSDisplayIdentity *identity = cfg.identity;
             if ([identity respondsToSelector:@selector(isCarDisplay)] && identity.isCarDisplay) {
                 return YES;
             }
