@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>CarSplit — Chia màn hình CarPlay (2–4 ô)</string>
+			<key>footerText</key>
+			<string>Chỉ thao tác phức tạp hoặc xem video khi xe đang đỗ an toàn.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>label</key>
+			<string>Bật CarSplit</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>autoOpenOnCarPlayConnect</string>
+			<key>label</key>
+			<string>Tự mở khi cắm CarPlay</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>keepAppsAwake</string>
+			<key>label</key>
+			<string>Giữ các ô luôn chạy song song</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>showDockBar</string>
+			<key>label</key>
+			<string>Hiện thanh đổi layout bên trái</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Bố cục mặc định</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>1</integer>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>layoutMode</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>label</key>
+			<string>Chế độ chia màn hình</string>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>1 ô (Toàn màn hình)</string>
+				<string>2 ô (Trái | Phải)</string>
+				<string>3 ô (1 Lớn Trái | 2 Phải)</string>
+				<string>3 ô (2 Trái | 1 Lớn Phải)</string>
+				<string>3 ô (3 Cột dọc)</string>
+				<string>4 ô (Lưới 2×2)</string>
+			</array>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Điều khiển nhanh</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Bật / Ẩn CarSplit trên màn hình xe</string>
+			<key>action</key>
+			<string>toggleOverlayNow</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Đặt lại tỉ lệ chia mặc định</string>
+			<key>action</key>
+			<string>resetLayoutDefaults</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Respring SpringBoard</string>
+			<key>action</key>
+			<string>respringDevice</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>CarSplit</string>
+</dict>
+</plist>

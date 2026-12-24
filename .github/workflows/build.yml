@@ -1,0 +1,43 @@
+name: Build CarSplit (.deb)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-rootless:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Theos
+        env:
+          THEOS: /Users/runner/theos
+        run: |
+          git clone --recursive https://github.com/theos/theos.git "$THEOS"
+          mkdir -p "$THEOS/sdks"
+          curl -fsSL -o /tmp/iPhoneOS16.5.sdk.tar.xz \
+            "https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz"
+          tar -xf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS/sdks"
+          rm -f /tmp/iPhoneOS16.5.sdk.tar.xz
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+
+      - name: Install build dependencies (ldid / dpkg)
+        run: |
+          brew install ldid dpkg
+
+      - name: Build rootless .deb package
+        run: |
+          make clean
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarSplit-rootless-deb
+          path: packages/*.deb
+          if-no-files-found: error

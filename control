@@ -1,0 +1,9 @@
+Package: com.carsplit.tweak
+Name: CarSplit
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Multi-pane split-screen CarPlay launcher (2-4 flexible panes) for Dopamine rootless.
+Maintainer: CarSplit Developer
+Author: CarSplit Developer
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, firmware (>= 15.0)
