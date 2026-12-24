@@ -1,0 +1,15 @@
+{
+	Filter = {
+		Bundles = (
+			"com.google.Maps",
+			"com.apple.Maps",
+			"com.waze.iphone",
+			"com.vietmap.s2",
+			"com.google.ios.youtube",
+			"com.spotify.client",
+			"com.apple.Music",
+			"com.zing.mp3",
+			"com.nct.NhacCuaTui",
+		);
+	};
+}

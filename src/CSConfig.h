@@ -9,6 +9,8 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const kCSPrefsDomain;
 FOUNDATION_EXPORT NSString *const kCSPrefsChangedNotification;
 FOUNDATION_EXPORT NSString *const kCSOpenOverlayNotification;
+FOUNDATION_EXPORT NSString *const kCSCommandNotification;
+FOUNDATION_EXPORT NSString *const kCSCommandFilePathKey;
 
 typedef NS_ENUM(NSInteger, CSLayoutMode) {
     CSLayoutModeSingle = 0,         // 1 full-screen pane
@@ -19,6 +21,12 @@ typedef NS_ENUM(NSInteger, CSLayoutMode) {
     CSLayoutModeFourGrid = 5,       // 4 panes: 2x2 grid (adjustable splitX & splitY)
 };
 
+typedef NS_ENUM(NSInteger, CSAudioFocusMode) {
+    CSAudioFocusModeStandard = 0,   // Default iOS audio behavior
+    CSAudioFocusModeMixAll = 1,     // MixWithOthers so 2+ apps play together
+    CSAudioFocusModeNavDucking = 2, // MixWithOthers + DuckOthers for navigation voice over music
+};
+
 @interface CSConfig : NSObject
 
 @property (nonatomic, assign) BOOL enabled;
@@ -26,12 +34,16 @@ typedef NS_ENUM(NSInteger, CSLayoutMode) {
 @property (nonatomic, assign) BOOL showDockBar;
 @property (nonatomic, assign) BOOL autoOpenOnCarPlayConnect;
 @property (nonatomic, assign) BOOL dimPhoneScreenWhenActive;
+@property (nonatomic, assign) CGFloat dimmedBrightnessLevel;
+@property (nonatomic, assign) BOOL autoThermalProtection;
+@property (nonatomic, assign) BOOL voiceCommandsEnabled;
+@property (nonatomic, assign) CSAudioFocusMode audioFocusMode;
 @property (nonatomic, assign) CSLayoutMode layoutMode;
 
 // Normalized split ratios (0.20 .. 0.80)
 @property (nonatomic, assign) CGFloat splitX;
 @property (nonatomic, assign) CGFloat splitY;
-@property (nonatomic, assign) CGFloat thirdColumnSplit; // For 3-column mode (ratio of pane 1..2)
+@property (nonatomic, assign) CGFloat thirdColumnSplit;
 
 // Assigned bundle IDs for up to 4 panes (slot 0..3)
 @property (nonatomic, strong) NSMutableArray<NSString *> *paneBundleIDs;
@@ -39,8 +51,11 @@ typedef NS_ENUM(NSInteger, CSLayoutMode) {
 // Favorite apps shown first in the CarPlay picker dock
 @property (nonatomic, strong) NSArray<NSString *> *favoriteBundleIDs;
 
-// Optional hidden/blacklisted bundle prefixes
+// Optional hidden/blacklisted bundle IDs
 @property (nonatomic, strong) NSArray<NSString *> *excludedBundleIDs;
+
+// Target bundle IDs eligible for optional Audio Focus mixing hooks
+@property (nonatomic, strong) NSArray<NSString *> *audioFocusApps;
 
 + (instancetype)sharedConfig;
 - (void)reload;
@@ -51,6 +66,8 @@ typedef NS_ENUM(NSInteger, CSLayoutMode) {
 - (void)setBundleID:(nullable NSString *)bundleID forPaneIndex:(NSUInteger)index;
 
 + (NSString *)displayNameForLayoutMode:(CSLayoutMode)mode;
++ (NSString *)shortNameForAudioFocusMode:(CSAudioFocusMode)mode;
++ (NSString *)displayNameForAudioFocusMode:(CSAudioFocusMode)mode;
 
 @end
 

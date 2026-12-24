@@ -1,10 +1,12 @@
 #import "CSConfig.h"
-#import <rootless.h>
+#import "CSPaths.h"
 #import <math.h>
 
 NSString *const kCSPrefsDomain = @"com.carsplit.tweak";
 NSString *const kCSPrefsChangedNotification = @"com.carsplit.tweak/prefsChanged";
 NSString *const kCSOpenOverlayNotification = @"com.carsplit.tweak/toggleOverlay";
+NSString *const kCSCommandNotification = @"com.carsplit.tweak/executeCommand";
+NSString *const kCSCommandFilePathKey = @"/var/mobile/Library/Preferences/com.carsplit.tweak.cmd.plist";
 
 static CGFloat CSClampRatio(CGFloat value) {
     if (isnan(value) || value <= 0.0) return 0.5;
@@ -34,8 +36,7 @@ static CGFloat CSClampRatio(CGFloat value) {
 }
 
 - (NSString *)prefsFilePath {
-    // ROOT_PATH_NS maps /var/mobile/... -> /var/jb/var/mobile/... under Dopamine rootless
-    return ROOT_PATH_NS(@"/var/mobile/Library/Preferences/com.carsplit.tweak.plist");
+    return CSPrefsFilePath();
 }
 
 - (void)reload {
@@ -48,7 +49,18 @@ static CGFloat CSClampRatio(CGFloat value) {
     _keepAppsAwake = dict[@"keepAppsAwake"] ? [dict[@"keepAppsAwake"] boolValue] : YES;
     _showDockBar = dict[@"showDockBar"] ? [dict[@"showDockBar"] boolValue] : YES;
     _autoOpenOnCarPlayConnect = dict[@"autoOpenOnCarPlayConnect"] ? [dict[@"autoOpenOnCarPlayConnect"] boolValue] : NO;
-    _dimPhoneScreenWhenActive = dict[@"dimPhoneScreenWhenActive"] ? [dict[@"dimPhoneScreenWhenActive"] boolValue] : NO;
+    _dimPhoneScreenWhenActive = dict[@"dimPhoneScreenWhenActive"] ? [dict[@"dimPhoneScreenWhenActive"] boolValue] : YES;
+    _dimmedBrightnessLevel = dict[@"dimmedBrightnessLevel"]
+        ? MIN(MAX([dict[@"dimmedBrightnessLevel"] doubleValue], 0.02), 0.50)
+        : 0.08;
+    _autoThermalProtection = dict[@"autoThermalProtection"] ? [dict[@"autoThermalProtection"] boolValue] : YES;
+    _voiceCommandsEnabled = dict[@"voiceCommandsEnabled"] ? [dict[@"voiceCommandsEnabled"] boolValue] : YES;
+
+    NSInteger audioMode = dict[@"audioFocusMode"] ? [dict[@"audioFocusMode"] integerValue] : CSAudioFocusModeNavDucking;
+    if (audioMode < CSAudioFocusModeStandard || audioMode > CSAudioFocusModeNavDucking) {
+        audioMode = CSAudioFocusModeNavDucking;
+    }
+    _audioFocusMode = (CSAudioFocusMode)audioMode;
 
     NSInteger mode = dict[@"layoutMode"] ? [dict[@"layoutMode"] integerValue] : CSLayoutModeTwoSideBySide;
     if (mode < CSLayoutModeSingle || mode > CSLayoutModeFourGrid) {
@@ -75,10 +87,12 @@ static CGFloat CSClampRatio(CGFloat value) {
         _favoriteBundleIDs = @[
             @"com.google.Maps",
             @"com.apple.Maps",
+            @"com.vietmap.s2",
             @"com.google.ios.youtube",
             @"com.spotify.client",
             @"com.apple.Music",
             @"com.waze.iphone",
+            @"vn.com.vng.zingalo",
         ];
     }
 
@@ -88,6 +102,23 @@ static CGFloat CSClampRatio(CGFloat value) {
         _excludedBundleIDs = @[
             @"com.apple.springboard",
             @"com.apple.CarPlayApp",
+            @"com.carsplit.app",
+        ];
+    }
+
+    if ([dict[@"audioFocusApps"] isKindOfClass:[NSArray class]]) {
+        _audioFocusApps = dict[@"audioFocusApps"];
+    } else {
+        _audioFocusApps = @[
+            @"com.google.Maps",
+            @"com.apple.Maps",
+            @"com.waze.iphone",
+            @"com.vietmap.s2",
+            @"com.google.ios.youtube",
+            @"com.spotify.client",
+            @"com.apple.Music",
+            @"com.zing.mp3",
+            @"com.nct.NhacCuaTui",
         ];
     }
 }
@@ -103,6 +134,10 @@ static CGFloat CSClampRatio(CGFloat value) {
     dict[@"showDockBar"] = @(self.showDockBar);
     dict[@"autoOpenOnCarPlayConnect"] = @(self.autoOpenOnCarPlayConnect);
     dict[@"dimPhoneScreenWhenActive"] = @(self.dimPhoneScreenWhenActive);
+    dict[@"dimmedBrightnessLevel"] = @(self.dimmedBrightnessLevel);
+    dict[@"autoThermalProtection"] = @(self.autoThermalProtection);
+    dict[@"voiceCommandsEnabled"] = @(self.voiceCommandsEnabled);
+    dict[@"audioFocusMode"] = @(self.audioFocusMode);
     dict[@"layoutMode"] = @(self.layoutMode);
     dict[@"splitX"] = @(CSClampRatio(self.splitX));
     dict[@"splitY"] = @(CSClampRatio(self.splitY));
@@ -110,6 +145,7 @@ static CGFloat CSClampRatio(CGFloat value) {
     dict[@"paneBundleIDs"] = [self.paneBundleIDs copy];
     dict[@"favoriteBundleIDs"] = self.favoriteBundleIDs ?: @[];
     dict[@"excludedBundleIDs"] = self.excludedBundleIDs ?: @[];
+    dict[@"audioFocusApps"] = self.audioFocusApps ?: @[];
 
     NSString *path = [self prefsFilePath];
     NSString *dir = [path stringByDeletingLastPathComponent];
@@ -154,6 +190,24 @@ static CGFloat CSClampRatio(CGFloat value) {
         case CSLayoutModeFourGrid:      return @"4 ô (Lưới 2×2)";
     }
     return @"2 ô";
+}
+
++ (NSString *)shortNameForAudioFocusMode:(CSAudioFocusMode)mode {
+    switch (mode) {
+        case CSAudioFocusModeStandard:   return @"Std";
+        case CSAudioFocusModeMixAll:     return @"Mix";
+        case CSAudioFocusModeNavDucking: return @"Duck";
+    }
+    return @"Std";
+}
+
++ (NSString *)displayNameForAudioFocusMode:(CSAudioFocusMode)mode {
+    switch (mode) {
+        case CSAudioFocusModeStandard:   return @"Mặc định iOS";
+        case CSAudioFocusModeMixAll:     return @"Trộn âm thanh (Phát song song)";
+        case CSAudioFocusModeNavDucking: return @"Chỉ đường ưu tiên (Tự giảm nhạc)";
+    }
+    return @"Mặc định iOS";
 }
 
 @end

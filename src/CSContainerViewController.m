@@ -4,6 +4,8 @@
 #import "CSPaneView.h"
 #import "CSAppPickerView.h"
 #import "CSSceneHostManager.h"
+#import "CSAudioFocusManager.h"
+#import "CSThermalManager.h"
 
 @interface CSSplitterHandleView : UIView
 @property (nonatomic, assign) NSInteger splitterID;
@@ -51,15 +53,21 @@
 
 @end
 
-@interface CSContainerViewController () <CSPaneViewDelegate, CSAppPickerViewDelegate>
+@interface CSContainerViewController () <CSPaneViewDelegate, CSAppPickerViewDelegate, CSVoiceCommandManagerDelegate, CSThermalManagerDelegate>
 @property (nonatomic, strong) CSLayoutEngine *layoutEngine;
 @property (nonatomic, strong) UIView *contentAreaView;
 @property (nonatomic, strong) UIView *dockBarView;
 @property (nonatomic, strong) NSMutableArray<CSPaneView *> *paneViews;
 @property (nonatomic, strong) NSMutableArray<CSSplitterHandleView *> *splitterViews;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *modeButtons;
+@property (nonatomic, strong) UIButton *voiceButton;
+@property (nonatomic, strong) UIButton *audioButton;
+@property (nonatomic, strong) UIButton *thermalButton;
+@property (nonatomic, strong) UIButton *resetSplitButton;
 @property (nonatomic, strong) UIButton *hideButton;
 @property (nonatomic, strong) CSAppPickerView *appPickerView;
+@property (nonatomic, strong) UILabel *toastLabel;
+@property (nonatomic, strong) NSTimer *toastTimer;
 @property (nonatomic, assign) NSInteger maximizedPaneIndex;
 @property (nonatomic, assign) BOOL dockCollapsed;
 @property (nonatomic, strong) UIButton *expandDockButton;
@@ -76,6 +84,9 @@
     _paneViews = [NSMutableArray array];
     _splitterViews = [NSMutableArray array];
     _modeButtons = [NSMutableArray array];
+
+    [CSVoiceCommandManager sharedManager].delegate = self;
+    [CSThermalManager sharedManager].delegate = self;
 
     [self setupDockBar];
 
@@ -99,6 +110,19 @@
     [_expandDockButton addTarget:self action:@selector(toggleDockCollapsed) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:_expandDockButton];
 
+    _toastLabel = [[UILabel alloc] init];
+    _toastLabel.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.92];
+    _toastLabel.textColor = [UIColor whiteColor];
+    _toastLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
+    _toastLabel.textAlignment = NSTextAlignmentCenter;
+    _toastLabel.numberOfLines = 2;
+    _toastLabel.layer.cornerRadius = 12.0;
+    _toastLabel.layer.borderWidth = 1.0;
+    _toastLabel.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+    _toastLabel.clipsToBounds = YES;
+    _toastLabel.hidden = YES;
+    [self.view addSubview:_toastLabel];
+
     _appPickerView = [[CSAppPickerView alloc] initWithFrame:self.view.bounds];
     _appPickerView.delegate = self;
     _appPickerView.hidden = YES;
@@ -119,30 +143,74 @@
         UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
         [btn setTitle:titles[mode] forState:UIControlStateNormal];
         btn.tag = mode;
-        btn.layer.cornerRadius = 9.0;
-        btn.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+        btn.layer.cornerRadius = 8.0;
+        btn.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightBold];
         [btn addTarget:self action:@selector(handleLayoutButton:) forControlEvents:UIControlEventTouchUpInside];
         [_dockBarView addSubview:btn];
         [_modeButtons addObject:btn];
     }
 
-    UIButton *resetSplitBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    [resetSplitBtn setTitle:@"◫" forState:UIControlStateNormal];
-    [resetSplitBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    resetSplitBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
-    resetSplitBtn.layer.cornerRadius = 9.0;
-    resetSplitBtn.tag = 100;
-    [resetSplitBtn addTarget:self action:@selector(handleResetSplits) forControlEvents:UIControlEventTouchUpInside];
-    [_dockBarView addSubview:resetSplitBtn];
+    _voiceButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_voiceButton setTitle:@"Mic" forState:UIControlStateNormal];
+    UIImage *micImg = [UIImage systemImageNamed:@"mic.fill"];
+    if (micImg) {
+        [_voiceButton setImage:micImg forState:UIControlStateNormal];
+        [_voiceButton setTitle:@"" forState:UIControlStateNormal];
+    }
+    _voiceButton.tintColor = [UIColor whiteColor];
+    _voiceButton.backgroundColor = [UIColor colorWithRed:0.16 green:0.56 blue:0.98 alpha:0.9];
+    _voiceButton.layer.cornerRadius = 8.0;
+    [_voiceButton addTarget:self action:@selector(handleVoiceTap) forControlEvents:UIControlEventTouchUpInside];
+    [_dockBarView addSubview:_voiceButton];
+
+    _audioButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_audioButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    _audioButton.backgroundColor = [UIColor colorWithRed:0.35 green:0.32 blue:0.86 alpha:0.9];
+    _audioButton.layer.cornerRadius = 8.0;
+    _audioButton.titleLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
+    [_audioButton addTarget:self action:@selector(handleAudioCycleTap) forControlEvents:UIControlEventTouchUpInside];
+    [_dockBarView addSubview:_audioButton];
+
+    _thermalButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_thermalButton setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
+    _thermalButton.layer.cornerRadius = 8.0;
+    _thermalButton.titleLabel.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightBold];
+    [_thermalButton addTarget:self action:@selector(handleThermalTap) forControlEvents:UIControlEventTouchUpInside];
+    [_dockBarView addSubview:_thermalButton];
+
+    _resetSplitButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_resetSplitButton setTitle:@"◫" forState:UIControlStateNormal];
+    [_resetSplitButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    _resetSplitButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
+    _resetSplitButton.layer.cornerRadius = 8.0;
+    [_resetSplitButton addTarget:self action:@selector(handleResetSplits) forControlEvents:UIControlEventTouchUpInside];
+    [_dockBarView addSubview:_resetSplitButton];
 
     _hideButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_hideButton setTitle:@"Ẩn" forState:UIControlStateNormal];
     [_hideButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     _hideButton.backgroundColor = [UIColor colorWithRed:0.82 green:0.24 blue:0.24 alpha:0.9];
-    _hideButton.layer.cornerRadius = 9.0;
-    _hideButton.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
+    _hideButton.layer.cornerRadius = 8.0;
+    _hideButton.titleLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
     [_hideButton addTarget:self action:@selector(handleHideTap) forControlEvents:UIControlEventTouchUpInside];
     [_dockBarView addSubview:_hideButton];
+
+    [self refreshDockBadges];
+}
+
+- (void)refreshDockBadges {
+    CSConfig *config = [CSConfig sharedConfig];
+    NSString *audioLabel = [CSConfig shortNameForAudioFocusMode:config.audioFocusMode];
+    [_audioButton setTitle:audioLabel forState:UIControlStateNormal];
+
+    CSThermalManager *tm = [CSThermalManager sharedManager];
+    _thermalButton.backgroundColor = [tm indicatorColorForCurrentState];
+    [_thermalButton setTitle:(tm.phoneScreenDimmed ? @"Eco" : [tm shortLabelForCurrentState]) forState:UIControlStateNormal];
+
+    BOOL listening = [CSVoiceCommandManager sharedManager].listening;
+    _voiceButton.backgroundColor = listening
+        ? [UIColor systemRedColor]
+        : [UIColor colorWithRed:0.16 green:0.56 blue:0.98 alpha:0.9];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -152,40 +220,49 @@
 
 - (void)relayoutPanesAndSplitters {
     CSConfig *config = [CSConfig sharedConfig];
+    CSThermalManager *tm = [CSThermalManager sharedManager];
     CGRect bounds = self.view.bounds;
     CGFloat W = CGRectGetWidth(bounds);
     CGFloat H = CGRectGetHeight(bounds);
     CGFloat pad = 6.0;
 
     BOOL showDock = config.showDockBar && !self.dockCollapsed;
-    CGFloat dockW = showDock ? 56.0 : 0.0;
+    CGFloat dockW = showDock ? 58.0 : 0.0;
     _dockBarView.hidden = !showDock;
     _expandDockButton.hidden = showDock || !config.showDockBar;
 
     if (showDock) {
         _dockBarView.frame = CGRectMake(0, 0, dockW, H);
-        CGFloat btnH = MIN(42.0, (H - 80.0) / 7.0);
-        CGFloat y = 10.0;
+        NSArray<UIView *> *allDockItems = [self.modeButtons arrayByAddingObjectsFromArray:@[
+            _voiceButton, _audioButton, _thermalButton, _resetSplitButton, _hideButton
+        ]];
+        NSUInteger count = allDockItems.count;
+        CGFloat topPad = 6.0;
+        CGFloat gap = 4.0;
+        CGFloat btnH = MIN(34.0, MAX(22.0, (H - topPad * 2.0 - gap * (count - 1)) / (CGFloat)count));
+        CGFloat y = topPad;
+        for (UIView *item in allDockItems) {
+            item.frame = CGRectMake(5.0, y, dockW - 10.0, btnH);
+            y += btnH + gap;
+        }
+
         for (UIButton *btn in self.modeButtons) {
-            btn.frame = CGRectMake(6.0, y, dockW - 12.0, btnH);
             BOOL active = (btn.tag == config.layoutMode);
             btn.backgroundColor = active
                 ? [UIColor colorWithRed:0.12 green:0.49 blue:0.98 alpha:1.0]
                 : [UIColor colorWithWhite:1.0 alpha:0.12];
             [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-            y += btnH + 6.0;
         }
-        UIButton *resetBtn = [_dockBarView viewWithTag:100];
-        if (resetBtn) {
-            resetBtn.frame = CGRectMake(6.0, H - 86.0, dockW - 12.0, 34.0);
-        }
-        _hideButton.frame = CGRectMake(6.0, H - 44.0, dockW - 12.0, 34.0);
+        [self refreshDockBadges];
     } else {
         _expandDockButton.frame = CGRectMake(8.0, H - 46.0, 38.0, 38.0);
     }
 
     _contentAreaView.frame = CGRectMake(dockW + pad, pad, MAX(100.0, W - dockW - 2.0 * pad), MAX(100.0, H - 2.0 * pad));
     _appPickerView.frame = self.view.bounds;
+
+    CGFloat toastW = MIN(420.0, MAX(220.0, CGRectGetWidth(_contentAreaView.bounds) * 0.72));
+    _toastLabel.frame = CGRectMake(dockW + (W - dockW - toastW) * 0.5, H - 56.0, toastW, 44.0);
 
     NSUInteger activeCount = [config paneCountForMode:config.layoutMode];
     NSArray<NSValue *> *frames = [self.layoutEngine paneFramesForBounds:_contentAreaView.bounds
@@ -208,10 +285,12 @@
                 pane.frame = [frames.firstObject CGRectValue];
                 [pane layoutIfNeeded];
                 [host updateFrame:pane.sceneContainerView.bounds forPaneIndex:i];
-                if (config.keepAppsAwake) [host setForeground:YES forPaneIndex:i];
+                [host setForeground:[tm shouldKeepPaneAwake:i activeVisible:YES maximizedPane:self.maximizedPaneIndex]
+                       forPaneIndex:i];
             } else {
                 pane.hidden = YES;
                 pane.maximized = NO;
+                [host setForeground:NO forPaneIndex:i];
             }
         } else if (i < activeCount && i < frames.count) {
             pane.hidden = NO;
@@ -219,7 +298,8 @@
             pane.frame = [frames[i] CGRectValue];
             [pane layoutIfNeeded];
             [host updateFrame:pane.sceneContainerView.bounds forPaneIndex:i];
-            if (config.keepAppsAwake) [host setForeground:YES forPaneIndex:i];
+            [host setForeground:[tm shouldKeepPaneAwake:i activeVisible:YES maximizedPane:-1]
+                   forPaneIndex:i];
         } else {
             pane.hidden = YES;
             pane.maximized = NO;
@@ -331,12 +411,57 @@
     }
 }
 
+- (void)showToast:(NSString *)message duration:(NSTimeInterval)duration {
+    if (!message.length) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.toastTimer invalidate];
+        self.toastLabel.text = [NSString stringWithFormat:@"  %@  ", message];
+        self.toastLabel.hidden = NO;
+        [self.view bringSubviewToFront:self.toastLabel];
+
+        self.toastTimer = [NSTimer scheduledTimerWithTimeInterval:MAX(1.2, duration)
+                                                           target:self
+                                                         selector:@selector(hideToast)
+                                                         userInfo:nil
+                                                          repeats:NO];
+    });
+}
+
+- (void)hideToast {
+    [self.toastTimer invalidate];
+    self.toastTimer = nil;
+    self.toastLabel.hidden = YES;
+}
+
 - (void)handleLayoutButton:(UIButton *)sender {
     CSConfig *config = [CSConfig sharedConfig];
     config.layoutMode = (CSLayoutMode)sender.tag;
     self.maximizedPaneIndex = -1;
     [config save];
     [self applyConfigurationAndReloadScenes:YES];
+    [self showToast:[CSConfig displayNameForLayoutMode:config.layoutMode] duration:1.8];
+}
+
+- (void)handleVoiceTap {
+    [[CSVoiceCommandManager sharedManager] toggleListening];
+}
+
+- (void)handleAudioCycleTap {
+    CSAudioFocusMode mode = [[CSAudioFocusManager sharedManager] cycleAudioFocusMode];
+    [self refreshDockBadges];
+    [self showToast:[NSString stringWithFormat:@"Âm thanh: %@", [CSConfig displayNameForAudioFocusMode:mode]] duration:2.4];
+}
+
+- (void)handleThermalTap {
+    CSConfig *config = [CSConfig sharedConfig];
+    config.dimPhoneScreenWhenActive = !config.dimPhoneScreenWhenActive;
+    [config save];
+    [[CSThermalManager sharedManager] applyPhoneScreenDimmingIfEnabled:YES];
+    [self refreshDockBadges];
+    NSString *msg = config.dimPhoneScreenWhenActive
+        ? [NSString stringWithFormat:@"Tối ưu nhiệt: BẬT (đã hạ sáng iPhone) • %@", [[CSThermalManager sharedManager] descriptionForState:[CSThermalManager sharedManager].currentState]]
+        : @"Tối ưu nhiệt: Đã khôi phục độ sáng màn hình iPhone";
+    [self showToast:msg duration:2.8];
 }
 
 - (void)handleResetSplits {
@@ -347,6 +472,7 @@
     self.maximizedPaneIndex = -1;
     [config save];
     [self relayoutPanesAndSplitters];
+    [self showToast:@"Đã đặt lại tỉ lệ mặc định" duration:1.6];
 }
 
 - (void)toggleDockCollapsed {
@@ -361,9 +487,125 @@
 }
 
 - (void)shutdownScenes {
+    [[CSVoiceCommandManager sharedManager] stopListening];
     [[CSSceneHostManager sharedManager] detachAllScenes:YES];
     for (CSPaneView *pane in self.paneViews) {
         [pane attachHostedView:nil];
+    }
+}
+
+#pragma mark - Voice & Shortcut Command Execution
+
+- (void)executeVoiceCommand:(CSVoiceCommand *)command {
+    if (!command) return;
+    CSConfig *config = [CSConfig sharedConfig];
+
+    switch (command.type) {
+        case CSVoiceActionSetLayout: {
+            config.layoutMode = command.layoutMode;
+            self.maximizedPaneIndex = -1;
+            [config save];
+            [self applyConfigurationAndReloadScenes:YES];
+            break;
+        }
+        case CSVoiceActionOpenAppInPane: {
+            NSUInteger target = (command.paneIndex >= 0 && command.paneIndex < 4) ? (NSUInteger)command.paneIndex : 0;
+            if (target >= [config paneCountForMode:config.layoutMode]) {
+                config.layoutMode = (target >= 3) ? CSLayoutModeFourGrid : (target == 2 ? CSLayoutModeThreeLeftBig : CSLayoutModeTwoSideBySide);
+                [config save];
+                [self applyConfigurationAndReloadScenes:YES];
+            }
+            if (command.bundleID.length > 0) {
+                [config setBundleID:command.bundleID forPaneIndex:target];
+                [self loadBundleID:command.bundleID intoPane:self.paneViews[target]];
+            }
+            break;
+        }
+        case CSVoiceActionMaximizePane: {
+            NSUInteger target = (command.paneIndex >= 0 && command.paneIndex < 4) ? (NSUInteger)command.paneIndex : 0;
+            self.maximizedPaneIndex = (NSInteger)target;
+            [self relayoutPanesAndSplitters];
+            break;
+        }
+        case CSVoiceActionRestoreLayout: {
+            self.maximizedPaneIndex = -1;
+            [self relayoutPanesAndSplitters];
+            break;
+        }
+        case CSVoiceActionClosePane: {
+            NSUInteger target = (command.paneIndex >= 0 && command.paneIndex < 4) ? (NSUInteger)command.paneIndex : 0;
+            [self paneViewDidRequestClose:self.paneViews[target]];
+            break;
+        }
+        case CSVoiceActionReloadPane: {
+            NSUInteger target = (command.paneIndex >= 0 && command.paneIndex < 4) ? (NSUInteger)command.paneIndex : 0;
+            [self paneViewDidRequestReload:self.paneViews[target]];
+            break;
+        }
+        case CSVoiceActionResetSplits: {
+            [self handleResetSplits];
+            break;
+        }
+        case CSVoiceActionHideOverlay: {
+            [self handleHideTap];
+            break;
+        }
+        case CSVoiceActionShowOverlay: {
+            if (self.onRequestShow) self.onRequestShow();
+            break;
+        }
+        case CSVoiceActionSetAudioMode: {
+            config.audioFocusMode = command.audioMode;
+            [config save];
+            [[CSAudioFocusManager sharedManager] applySpringBoardSessionPolicy];
+            [self refreshDockBadges];
+            break;
+        }
+        case CSVoiceActionToggleDimPhone: {
+            [self handleThermalTap];
+            return;
+        }
+        case CSVoiceActionNone:
+            break;
+    }
+
+    if (command.feedbackMessage.length > 0) {
+        [self showToast:command.feedbackMessage duration:2.8];
+    }
+}
+
+#pragma mark - CSVoiceCommandManagerDelegate
+
+- (void)voiceManagerDidUpdateListening:(BOOL)listening {
+    [self refreshDockBadges];
+    if (listening) {
+        [self showToast:@"Đang nghe lệnh tiếng Việt... (VD: \"chia 4 ô\", \"mở YouTube ô 2\")" duration:6.0];
+    }
+}
+
+- (void)voiceManagerDidUpdateTranscript:(NSString *)transcript {
+    if (transcript.length > 0) {
+        [self showToast:[NSString stringWithFormat:@"Nghe: \"%@\"", transcript] duration:4.0];
+    }
+}
+
+- (void)voiceManagerDidRecognizeCommand:(CSVoiceCommand *)command {
+    [self executeVoiceCommand:command];
+}
+
+- (void)voiceManagerDidFailWithMessage:(NSString *)message {
+    [self refreshDockBadges];
+    [self showToast:message duration:3.0];
+}
+
+#pragma mark - CSThermalManagerDelegate
+
+- (void)thermalStateDidChange:(NSProcessInfoThermalState)state statusText:(NSString *)statusText {
+    [self refreshDockBadges];
+    [[CSThermalManager sharedManager] applyPhoneScreenDimmingIfEnabled:!self.view.hidden];
+    [self relayoutPanesAndSplitters];
+    if (state == NSProcessInfoThermalStateSerious || state == NSProcessInfoThermalStateCritical) {
+        [self showToast:statusText duration:4.5];
     }
 }
 

@@ -1,6 +1,6 @@
 #import "CSRootListController.h"
+#import "../src/CSPaths.h"
 #import <Preferences/PSSpecifier.h>
-#import <rootless.h>
 #import <notify.h>
 #import <spawn.h>
 
@@ -10,7 +10,7 @@ static NSString *const kCSToggleOverlayNotify = @"com.carsplit.tweak/toggleOverl
 @implementation CSRootListController
 
 - (NSString *)prefsPath {
-    return ROOT_PATH_NS(@"/var/mobile/Library/Preferences/com.carsplit.tweak.plist");
+    return CSPrefsFilePath();
 }
 
 - (NSArray *)specifiers {
@@ -65,7 +65,7 @@ static NSString *const kCSToggleOverlayNotify = @"com.carsplit.tweak/toggleOverl
 
 - (void)respringDevice {
     pid_t pid;
-    const char *args[] = { ROOT_PATH("/usr/bin/killall"), "-9", "SpringBoard", NULL };
+    const char *args[] = { CS_ROOT_PATH_C("/usr/bin/killall"), "-9", "SpringBoard", NULL };
     posix_spawn(&pid, args[0], NULL, NULL, (char *const *)args, NULL);
 }
 

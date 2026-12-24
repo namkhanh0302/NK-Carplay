@@ -8,9 +8,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>CarSplit — Chia màn hình CarPlay (2–4 ô)</string>
+			<string>CarSplit — Chia màn hình CarPlay (1–4 ô)</string>
 			<key>footerText</key>
-			<string>Chỉ thao tác phức tạp hoặc xem video khi xe đang đỗ an toàn.</string>
+			<string>Hỗ trợ Dopamine Rootless &amp; RootHide. Chỉ thao tác phức tạp hoặc xem video khi xe đang đỗ an toàn.</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -58,7 +58,7 @@
 			<key>key</key>
 			<string>showDockBar</string>
 			<key>label</key>
-			<string>Hiện thanh đổi layout bên trái</string>
+			<string>Hiện thanh điều khiển bên trái</string>
 		</dict>
 
 		<dict>
@@ -98,6 +98,95 @@
 				<string>3 ô (3 Cột dọc)</string>
 				<string>4 ô (Lưới 2×2)</string>
 			</array>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Quản lý Audio Focus</string>
+			<key>footerText</key>
+			<string>Áp dụng riêng cho app bản đồ/nhạc/video (Google Maps, Apple Maps, Vietmap, Waze, YouTube, Spotify, Apple Music, Zing MP3, NhacCuaTui) — không inject vào app ngân hàng.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>2</integer>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>audioFocusMode</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>label</key>
+			<string>Chế độ âm thanh</string>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>Mặc định iOS</string>
+				<string>Trộn âm thanh (Mix — phát song song)</string>
+				<string>Chỉ đường ưu tiên (Duck — tự giảm nhạc)</string>
+			</array>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Tối ưu nhiệt độ</string>
+			<key>footerText</key>
+			<string>Khi máy nóng (Serious/Critical), CarSplit tự tạm dừng các ô ẩn/phụ để hạ nhiệt nhanh và khôi phục độ sáng khi thoát.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>dimPhoneScreenWhenActive</string>
+			<key>label</key>
+			<string>Tự hạ sáng màn hình iPhone khi chiếu</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>autoThermalProtection</string>
+			<key>label</key>
+			<string>Tự giảm tải ô nền khi máy nóng</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Giọng nói tiếng Việt &amp; Siri Shortcuts</string>
+			<key>footerText</key>
+			<string>Bấm nút Mic trên dock (hoặc giữ lâu nút nổi Split) để ra lệnh tiếng Việt: "chia 2 ô", "chia 4 ô", "mở YouTube ô 2", "mở Vietmap ô 1", "trộn âm thanh", "giảm nhiệt", "ẩn split". Có thể gọi qua Phím tắt (Siri): carsplit://layout?mode=5 hoặc carsplit://say?text=chia%202%20o</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.carsplit.tweak</string>
+			<key>key</key>
+			<string>voiceCommandsEnabled</string>
+			<key>label</key>
+			<string>Bật lệnh giọng nói tiếng Việt (vi-VN)</string>
 		</dict>
 
 		<dict>
