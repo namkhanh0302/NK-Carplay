@@ -243,14 +243,12 @@ static void CSHandleHostsUpdatedDarwin(CFNotificationCenterRef center, void *obs
 
 - (void)ensureApplicationProcessLaunched:(NSString *)bundleID {
     if (!bundleID.length) return;
-    Class wsClass = NSClassFromString(@"LSApplicationWorkspace");
     UIApplication *app = [UIApplication sharedApplication];
     if ([app respondsToSelector:@selector(launchApplicationWithIdentifier:suspended:)]) {
-        [app launchApplicationWithIdentifier:bundleID suspended:YES];
-    } else if (wsClass && [wsClass respondsToSelector:@selector(defaultWorkspace)]) {
-        LSApplicationWorkspace *ws = [wsClass defaultWorkspace];
-        if ([ws respondsToSelector:@selector(openApplicationWithBundleID:)]) {
-            [ws openApplicationWithBundleID:bundleID];
+        @try {
+            [app launchApplicationWithIdentifier:bundleID suspended:YES];
+        } @catch (NSException *ex) {
+            NSLog(@"[CarSplit] launchApplicationWithIdentifier failed for %@: %@", bundleID, ex);
         }
     }
 }

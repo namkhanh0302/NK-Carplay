@@ -132,34 +132,74 @@
     NSSet<NSString *> *excluded = [NSSet setWithArray:config.excludedBundleIDs ?: @[]];
 
     NSMutableArray<CSAppInfo *> *result = [NSMutableArray array];
-    Class wsClass = NSClassFromString(@"LSApplicationWorkspace");
-    if (wsClass && [wsClass respondsToSelector:@selector(defaultWorkspace)]) {
-        LSApplicationWorkspace *ws = [wsClass defaultWorkspace];
-        if ([ws respondsToSelector:@selector(allInstalledApplications)]) {
-            NSArray<LSApplicationProxy *> *proxies = [ws allInstalledApplications];
-            for (LSApplicationProxy *proxy in proxies) {
-                NSString *bid = proxy.applicationIdentifier;
-                if (!bid.length || [excluded containsObject:bid]) continue;
-                if ([proxy respondsToSelector:@selector(appTags)] && [proxy.appTags containsObject:@"hidden"]) continue;
+    NSMutableSet<NSString *> *seenBundleIDs = [NSMutableSet set];
 
-                BOOL isUser = [proxy.applicationType isEqualToString:@"User"];
-                BOOL isFav = [favorites containsObject:bid];
-                BOOL isAllowedSys = [bid isEqualToString:@"com.apple.Maps"] ||
-                                    [bid isEqualToString:@"com.apple.Music"] ||
-                                    [bid isEqualToString:@"com.apple.mobilesafari"] ||
-                                    [bid isEqualToString:@"com.apple.podcasts"] ||
-                                    [bid isEqualToString:@"com.apple.mobilephone"];
-                if (!isUser && !isFav && !isAllowedSys) continue;
+    @try {
+        Class wsClass = NSClassFromString(@"LSApplicationWorkspace");
+        if (wsClass && [wsClass respondsToSelector:@selector(defaultWorkspace)]) {
+            LSApplicationWorkspace *ws = [wsClass defaultWorkspace];
+            if (ws && [ws respondsToSelector:@selector(allInstalledApplications)]) {
+                NSArray<LSApplicationProxy *> *proxies = [ws allInstalledApplications];
+                for (LSApplicationProxy *proxy in proxies) {
+                    @try {
+                        NSString *bid = [proxy respondsToSelector:@selector(applicationIdentifier)] ? proxy.applicationIdentifier : nil;
+                        if (![bid isKindOfClass:[NSString class]] || !bid.length || [excluded containsObject:bid]) continue;
+                        if ([seenBundleIDs containsObject:bid]) continue;
 
-                CSAppInfo *info = [CSAppInfo new];
-                info.bundleID = bid;
-                info.displayName = proxy.localizedName.length > 0 ? proxy.localizedName : bid;
-                info.isFavorite = isFav;
-                if ([UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)]) {
-                    info.icon = [UIImage _applicationIconImageForBundleIdentifier:bid format:2 scale:2.0];
+                        if ([proxy respondsToSelector:@selector(appTags)]) {
+                            id tags = proxy.appTags;
+                            if ([tags isKindOfClass:[NSArray class]] && [tags containsObject:@"hidden"]) continue;
+                        }
+
+                        NSString *appType = [proxy respondsToSelector:@selector(applicationType)] ? proxy.applicationType : @"";
+                        BOOL isUser = [appType isKindOfClass:[NSString class]] && [appType isEqualToString:@"User"];
+                        BOOL isFav = [favorites containsObject:bid];
+                        BOOL isAllowedSys = [bid isEqualToString:@"com.apple.Maps"] ||
+                                            [bid isEqualToString:@"com.apple.Music"] ||
+                                            [bid isEqualToString:@"com.apple.mobilesafari"] ||
+                                            [bid isEqualToString:@"com.apple.podcasts"] ||
+                                            [bid isEqualToString:@"com.apple.mobilephone"];
+                        if (!isUser && !isFav && !isAllowedSys) continue;
+
+                        CSAppInfo *info = [CSAppInfo new];
+                        info.bundleID = bid;
+                        NSString *locName = [proxy respondsToSelector:@selector(localizedName)] ? proxy.localizedName : nil;
+                        info.displayName = ([locName isKindOfClass:[NSString class]] && locName.length > 0) ? locName : bid;
+                        info.isFavorite = isFav;
+                        [seenBundleIDs addObject:bid];
+                        [result addObject:info];
+                    } @catch (NSException *innerEx) {
+                        NSLog(@"[CarSplit][Picker] Skip proxy: %@", innerEx);
+                    }
                 }
-                [result addObject:info];
             }
+        }
+    } @catch (NSException *ex) {
+        NSLog(@"[CarSplit][Picker] allInstalledApplications failed: %@", ex);
+    }
+
+    // Fallback presets if LaunchServices returned nothing on this iOS build
+    if (result.count == 0) {
+        NSArray<NSArray<NSString *> *> *presets = @[
+            @[@"com.google.Maps", @"Google Maps"],
+            @[@"com.apple.Maps", @"Apple Maps"],
+            @[@"com.vietmap.s2", @"Vietmap"],
+            @[@"com.waze.iphone", @"Waze"],
+            @[@"com.google.ios.youtube", @"YouTube"],
+            @[@"com.spotify.client", @"Spotify"],
+            @[@"com.apple.Music", @"Apple Music"],
+            @[@"com.zing.mp3", @"Zing MP3"],
+            @[@"com.apple.mobilesafari", @"Safari"],
+            @[@"vn.com.vng.zingalo", @"Zalo"],
+            @[@"com.apple.podcasts", @"Podcasts"],
+            @[@"com.apple.mobilephone", @"Điện thoại"],
+        ];
+        for (NSArray<NSString *> *pair in presets) {
+            CSAppInfo *info = [CSAppInfo new];
+            info.bundleID = pair[0];
+            info.displayName = pair[1];
+            info.isFavorite = [favorites containsObject:pair[0]];
+            [result addObject:info];
         }
     }
 
@@ -182,6 +222,13 @@
     CSAppPickerCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"CSAppPickerCell" forIndexPath:indexPath];
     CSAppInfo *info = self.apps[indexPath.item];
     cell.nameLabel.text = info.displayName;
+    if (!info.icon && [UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)]) {
+        @try {
+            info.icon = [UIImage _applicationIconImageForBundleIdentifier:info.bundleID format:2 scale:2.0];
+        } @catch (NSException *ex) {
+            info.icon = nil;
+        }
+    }
     cell.iconView.image = info.icon;
     cell.favBadge.hidden = !info.isFavorite;
     return cell;
