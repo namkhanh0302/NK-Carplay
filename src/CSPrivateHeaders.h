@@ -2,14 +2,18 @@
 #define CS_PRIVATE_HEADERS_H
 
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 /*
- * Minimal forward declarations for iOS 15-16 private FrontBoard / SpringBoard APIs.
- * IMPORTANT: Private selectors can differ slightly between iOS 15.x and 16.x builds.
- * Call sites in CSSceneHostManager.m and Tweak.x guard optional selectors with
- * respondsToSelector: and NSClassFromString(...) so missing symbols degrade safely
- * instead of crashing SpringBoard / CarPlayApp.
+ * Minimal forward declarations for iOS 15-16 private FrontBoard / QuartzCore / SpringBoard APIs.
+ * Optional selectors are guarded with respondsToSelector: and NSClassFromString(...) at runtime.
  */
+
+@interface CALayerHost : CALayer
+@property (nonatomic, assign) uint32_t contextId;
+@property (nonatomic, assign) BOOL inheritsSecurity;
+@property (nonatomic, assign) BOOL rendersAsynchronously;
+@end
 
 @interface FBSDisplayIdentity : NSObject <NSCopying>
 @property (nonatomic, readonly, getter=isCarDisplay) BOOL carDisplay;
@@ -63,9 +67,21 @@
 @property (nonatomic, copy) FBSSceneSettings *settings;
 @end
 
+@interface FBSceneLayer : NSObject
+@property (nonatomic, readonly) uint32_t contextID;
+@property (nonatomic, readonly) NSInteger type;
+@property (nonatomic, readonly) CGFloat level;
+@end
+
+@interface FBSceneLayerManager : NSObject
+@property (nonatomic, readonly, strong) NSOrderedSet<FBSceneLayer *> *layers;
+@end
+
 @interface FBScene : NSObject
 @property (nonatomic, copy, readonly) NSString *identifier;
 @property (nonatomic, readonly) id uiPresentationManager;
+@property (nonatomic, readonly) FBSceneLayerManager *layerManager;
+@property (nonatomic, readonly) FBSSceneSettings *settings;
 - (void)updateSettingsWithBlock:(void (^)(FBSMutableSceneSettings *settings))block;
 - (void)invalidate;
 @end
@@ -123,6 +139,10 @@
 - (void)_setSecure:(BOOL)secure;
 @end
 
+@interface UIRootSceneWindow : UIWindow
+- (instancetype)initWithDisplayConfiguration:(FBSDisplayConfiguration *)displayConfiguration;
+@end
+
 @interface SBApplication : NSObject
 @property (nonatomic, readonly, copy) NSString *bundleIdentifier;
 @property (nonatomic, readonly, copy) NSString *displayName;
@@ -135,9 +155,6 @@
 
 @interface UIApplication (CSPrivateCarPlay)
 - (void)launchApplicationWithIdentifier:(NSString *)identifier suspended:(BOOL)suspended;
-@end
-
-@interface BKSDisplayBrightness : NSObject
 @end
 
 #endif

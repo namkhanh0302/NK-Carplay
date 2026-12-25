@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <objc/message.h>
 #import <notify.h>
 #import "CSPaths.h"
 #import "CSConfig.h"
@@ -15,6 +16,7 @@
 @property (nonatomic, strong, nullable) CSContainerViewController *containerVC;
 @property (nonatomic, assign) BOOL overlayVisible;
 @property (nonatomic, strong, nullable) UIScreen *carScreen;
+@property (nonatomic, assign) BOOL isCarPlayAppProcess;
 + (instancetype)sharedInstance;
 - (void)attachToCarScreenIfNeeded:(UIScreen *)screen;
 - (void)detachCarScreen:(UIScreen *)screen;
@@ -34,6 +36,24 @@
         instance = [[CSOvManager alloc] init];
     });
     return instance;
+}
+
+- (void)writeDiagnosticStatus:(NSDictionary *)extra {
+    NSMutableDictionary *status = [[NSDictionary dictionaryWithContentsOfFile:CSStatusFilePath()] mutableCopy] ?: [NSMutableDictionary dictionary];
+    status[@"scheme"] = CS_SCHEME_NAME;
+    status[@"process"] = [NSBundle mainBundle].bundleIdentifier ?: @"unknown";
+    status[@"overlayVisible"] = @(self.overlayVisible);
+    status[@"hasCarScreen"] = @(self.carScreen != nil);
+    if (extra) {
+        [status addEntriesFromDictionary:extra];
+    }
+    NSString *path = CSStatusFilePath();
+    NSString *dir = [path stringByDeletingLastPathComponent];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:nil];
+    [status writeToFile:path atomically:YES];
 }
 
 - (BOOL)isCarPlayScreen:(UIScreen *)screen {
@@ -63,9 +83,11 @@
     self.carScreen = screen;
 
     dispatch_async(dispatch_get_main_queue(), ^{
-        [[CSThermalManager sharedManager] startMonitoring];
+        if (!self.isCarPlayAppProcess) {
+            [[CSThermalManager sharedManager] startMonitoring];
+        }
         [self buildWindowsForScreen:screen];
-        if ([CSConfig sharedConfig].autoOpenOnCarPlayConnect) {
+        if (!self.isCarPlayAppProcess && [CSConfig sharedConfig].autoOpenOnCarPlayConnect) {
             [self showOverlay];
         }
     });
@@ -85,37 +107,51 @@
 
 - (UIWindow *)makeWindowForScreen:(UIScreen *)screen frame:(CGRect)frame {
     UIWindowScene *ws = [self findWindowSceneForScreen:screen];
-    UIWindow *win = nil;
     if (ws) {
-        win = [[UIWindow alloc] initWithWindowScene:ws];
+        UIWindow *win = [[UIWindow alloc] initWithWindowScene:ws];
         win.frame = frame;
-    } else {
-        win = [[UIWindow alloc] initWithFrame:frame];
-        win.screen = screen;
+        return win;
     }
+
+    if (!self.isCarPlayAppProcess) {
+        FBSDisplayConfiguration *cfg = [[CSSceneHostManager sharedManager] findCarPlayDisplayConfiguration];
+        Class rootWinClass = NSClassFromString(@"UIRootSceneWindow");
+        if (cfg && rootWinClass && [rootWinClass instancesRespondToSelector:@selector(initWithDisplayConfiguration:)]) {
+            UIWindow *win = [[rootWinClass alloc] initWithDisplayConfiguration:cfg];
+            if (win) {
+                win.frame = frame;
+                return win;
+            }
+        }
+    }
+
+    UIWindow *win = [[UIWindow alloc] initWithFrame:frame];
+    win.screen = screen;
     return win;
 }
 
 - (void)buildWindowsForScreen:(UIScreen *)screen {
     [self teardownWindows];
 
-    self.overlayWindow = [self makeWindowForScreen:screen frame:screen.bounds];
-    self.overlayWindow.windowLevel = UIWindowLevelAlert + 10.0;
-    self.overlayWindow.backgroundColor = [UIColor blackColor];
-    if ([self.overlayWindow respondsToSelector:@selector(_setSecure:)]) {
-        [self.overlayWindow _setSecure:YES];
-    }
+    if (!self.isCarPlayAppProcess) {
+        self.overlayWindow = [self makeWindowForScreen:screen frame:screen.bounds];
+        self.overlayWindow.windowLevel = UIWindowLevelAlert + 10.0;
+        self.overlayWindow.backgroundColor = [UIColor blackColor];
+        if ([self.overlayWindow respondsToSelector:@selector(_setSecure:)]) {
+            [self.overlayWindow _setSecure:YES];
+        }
 
-    self.containerVC = [[CSContainerViewController alloc] init];
-    __weak typeof(self) weakSelf = self;
-    self.containerVC.onRequestHide = ^{
-        [weakSelf hideOverlay];
-    };
-    self.containerVC.onRequestShow = ^{
-        [weakSelf showOverlay];
-    };
-    self.overlayWindow.rootViewController = self.containerVC;
-    self.overlayWindow.hidden = YES;
+        self.containerVC = [[CSContainerViewController alloc] init];
+        __weak typeof(self) weakSelf = self;
+        self.containerVC.onRequestHide = ^{
+            [weakSelf hideOverlay];
+        };
+        self.containerVC.onRequestShow = ^{
+            [weakSelf showOverlay];
+        };
+        self.overlayWindow.rootViewController = self.containerVC;
+        self.overlayWindow.hidden = YES;
+    }
 
     CGFloat pillW = 68.0;
     CGFloat pillH = 34.0;
@@ -137,12 +173,11 @@
     pillBtn.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
     pillBtn.layer.borderWidth = 1.0;
     pillBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.45].CGColor;
-    [pillBtn addTarget:self action:@selector(toggleOverlay) forControlEvents:UIControlEventTouchUpInside];
+    [pillBtn addTarget:self action:@selector(handlePillTap) forControlEvents:UIControlEventTouchUpInside];
 
     UIPanGestureRecognizer *drag = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePillDrag:)];
     [pillBtn addGestureRecognizer:drag];
 
-    // Long-press on floating pill triggers Vietnamese voice command immediately
     UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePillLongPress:)];
     longPress.minimumPressDuration = 0.45;
     [pillBtn addGestureRecognizer:longPress];
@@ -151,7 +186,31 @@
     self.floatingToggleWindow.rootViewController = pillVC;
     self.floatingToggleWindow.hidden = NO;
 
-    NSLog(@"[CarSplit] Attached (%@) overlay windows to CarPlay screen: %@", CS_SCHEME_NAME, NSStringFromCGRect(screen.bounds));
+    [self writeDiagnosticStatus:@{
+        @"attached": @YES,
+        @"screenBounds": NSStringFromCGRect(screen.bounds),
+    }];
+    NSLog(@"[CarSplit] Attached (%@ / %@) to CarPlay screen: %@",
+          CS_SCHEME_NAME,
+          self.isCarPlayAppProcess ? @"CarPlayApp" : @"SpringBoard",
+          NSStringFromCGRect(screen.bounds));
+}
+
+- (void)handlePillTap {
+    if (self.isCarPlayAppProcess) {
+        // Launch CarSplit.app on CarPlay when tapped from CarPlayApp
+        Class wsClass = NSClassFromString(@"LSApplicationWorkspace");
+        if (wsClass && [wsClass respondsToSelector:@selector(defaultWorkspace)]) {
+            LSApplicationWorkspace *ws = [wsClass defaultWorkspace];
+            if ([ws respondsToSelector:@selector(openApplicationWithBundleID:)]) {
+                [ws openApplicationWithBundleID:@"com.carsplit.app"];
+                return;
+            }
+        }
+        notify_post([kCSOpenOverlayNotification UTF8String]);
+        return;
+    }
+    [self toggleOverlay];
 }
 
 - (void)handlePillDrag:(UIPanGestureRecognizer *)pan {
@@ -168,6 +227,10 @@
 
 - (void)handlePillLongPress:(UILongPressGestureRecognizer *)lp {
     if (lp.state != UIGestureRecognizerStateBegan) return;
+    if (self.isCarPlayAppProcess) {
+        [self handlePillTap];
+        return;
+    }
     if (!self.overlayVisible) {
         [self showOverlay];
     }
@@ -177,14 +240,18 @@
 - (void)detachCarScreen:(UIScreen *)screen {
     if (screen && self.carScreen != screen) return;
     dispatch_async(dispatch_get_main_queue(), ^{
-        [[CSThermalManager sharedManager] stopMonitoring];
+        if (!self.isCarPlayAppProcess) {
+            [[CSThermalManager sharedManager] stopMonitoring];
+        }
         [self teardownWindows];
         self.carScreen = nil;
     });
 }
 
 - (void)teardownWindows {
-    [[CSThermalManager sharedManager] restorePhoneScreenBrightnessIfNeeded];
+    if (!self.isCarPlayAppProcess) {
+        [[CSThermalManager sharedManager] restorePhoneScreenBrightnessIfNeeded];
+    }
     if (self.containerVC) {
         [self.containerVC shutdownScenes];
         self.containerVC = nil;
@@ -201,6 +268,7 @@
 }
 
 - (void)toggleOverlay {
+    if (self.isCarPlayAppProcess) return;
     if (self.overlayVisible) {
         [self hideOverlay];
     } else {
@@ -209,6 +277,7 @@
 }
 
 - (void)showOverlay {
+    if (self.isCarPlayAppProcess) return;
     if (!self.overlayWindow && self.carScreen) {
         [self buildWindowsForScreen:self.carScreen];
     }
@@ -220,6 +289,7 @@
     [[CSAudioFocusManager sharedManager] applySpringBoardSessionPolicy];
     [[CSThermalManager sharedManager] applyPhoneScreenDimmingIfEnabled:YES];
     [self.containerVC applyConfigurationAndReloadScenes:YES];
+    [self writeDiagnosticStatus:@{@"lastAction": @"showOverlay"}];
 }
 
 - (void)hideOverlay {
@@ -228,10 +298,12 @@
     [[CSThermalManager sharedManager] restorePhoneScreenBrightnessIfNeeded];
     self.overlayWindow.hidden = YES;
     self.overlayVisible = NO;
+    [self writeDiagnosticStatus:@{@"lastAction": @"hideOverlay"}];
 }
 
 - (void)handlePreferencesChanged {
     [[CSConfig sharedConfig] reload];
+    if (self.isCarPlayAppProcess) return;
     [[CSAudioFocusManager sharedManager] applySpringBoardSessionPolicy];
     dispatch_async(dispatch_get_main_queue(), ^{
         if (![CSConfig sharedConfig].enabled) {
@@ -246,9 +318,35 @@
 }
 
 - (void)handleExternalCommandNotification {
-    NSString *cmdPath = CS_ROOT_PATH_NS(kCSCommandFilePathKey);
-    NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:cmdPath];
-    if (!dict) return;
+    if (self.isCarPlayAppProcess) return;
+    NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:CSCommandFilePath()];
+    if (![dict isKindOfClass:[NSDictionary class]]) return;
+
+    NSString *action = [dict[@"action"] isKindOfClass:[NSString class]] ? dict[@"action"] : @"";
+    if ([action isEqualToString:@"hostpane"] || [action isEqualToString:@"hostPane"]) {
+        NSUInteger pane = [dict[@"pane"] unsignedIntegerValue];
+        NSString *bundle = [dict[@"bundle"] isKindOfClass:[NSString class]] ? dict[@"bundle"] : @"";
+        CGSize sz = CGSizeMake([dict[@"width"] doubleValue], [dict[@"height"] doubleValue]);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[CSSceneHostManager sharedManager] serverHandleHostBundleID:bundle forPaneIndex:pane size:sz];
+        });
+        return;
+    }
+    if ([action isEqualToString:@"resizepane"] || [action isEqualToString:@"resizePane"]) {
+        NSUInteger pane = [dict[@"pane"] unsignedIntegerValue];
+        CGSize sz = CGSizeMake([dict[@"width"] doubleValue], [dict[@"height"] doubleValue]);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[CSSceneHostManager sharedManager] serverHandleResizePaneIndex:pane size:sz];
+        });
+        return;
+    }
+    if ([action isEqualToString:@"closepane"] || [action isEqualToString:@"closePane"]) {
+        NSUInteger pane = [dict[@"pane"] unsignedIntegerValue];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[CSSceneHostManager sharedManager] serverHandleClosePaneIndex:pane];
+        });
+        return;
+    }
 
     dispatch_async(dispatch_get_main_queue(), ^{
         CSVoiceCommand *cmd = [[CSVoiceCommandManager sharedManager] commandFromURLDictionary:dict];
@@ -291,8 +389,6 @@
 %end
 
 %end
-
-#import <objc/message.h>
 
 static NSString *CSGetBundleIdentifier(id obj) {
     if (!obj) return nil;
@@ -358,7 +454,6 @@ static void CSScanConnectedScreens(void) {
     @autoreleasepool {
         NSString *bundleID = [NSBundle mainBundle].bundleIdentifier;
 
-        // Safely initialize each CarPlay Home Screen icon hook only if that class exists on this iOS build
         if (NSClassFromString(@"CRCarPlayAppDeclaration")) {
             %init(CarPlayDeclHook);
         }
@@ -366,40 +461,46 @@ static void CSScanConnectedScreens(void) {
             %init(CarPlayPolicyHook);
         }
 
-        if (![bundleID isEqualToString:@"com.apple.springboard"]) {
+        BOOL isSB = [bundleID isEqualToString:@"com.apple.springboard"];
+        BOOL isCP = [bundleID isEqualToString:@"com.apple.CarPlayApp"];
+        if (!isSB && !isCP) {
             return;
         }
 
-        NSLog(@"[CarSplit] Loaded into SpringBoard (%@)", CS_SCHEME_NAME);
-        %init(SpringBoardHooks);
-        [[CSAudioFocusManager sharedManager] applySpringBoardSessionPolicy];
+        [CSOvManager sharedInstance].isCarPlayAppProcess = isCP;
+        NSLog(@"[CarSplit] Loaded into %@ (%@)", bundleID, CS_SCHEME_NAME);
 
-        CFNotificationCenterAddObserver(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            NULL,
-            CSHandlePrefsNotification,
-            (__bridge CFStringRef)kCSPrefsChangedNotification,
-            NULL,
-            CFNotificationSuspensionBehaviorDeliverImmediately
-        );
+        if (isSB) {
+            %init(SpringBoardHooks);
+            [[CSAudioFocusManager sharedManager] applySpringBoardSessionPolicy];
 
-        CFNotificationCenterAddObserver(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            NULL,
-            CSHandleToggleNotification,
-            (__bridge CFStringRef)kCSOpenOverlayNotification,
-            NULL,
-            CFNotificationSuspensionBehaviorDeliverImmediately
-        );
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                NULL,
+                CSHandlePrefsNotification,
+                (__bridge CFStringRef)kCSPrefsChangedNotification,
+                NULL,
+                CFNotificationSuspensionBehaviorDeliverImmediately
+            );
 
-        CFNotificationCenterAddObserver(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            NULL,
-            CSHandleCommandNotification,
-            (__bridge CFStringRef)kCSCommandNotification,
-            NULL,
-            CFNotificationSuspensionBehaviorDeliverImmediately
-        );
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                NULL,
+                CSHandleToggleNotification,
+                (__bridge CFStringRef)kCSOpenOverlayNotification,
+                NULL,
+                CFNotificationSuspensionBehaviorDeliverImmediately
+            );
+
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                NULL,
+                CSHandleCommandNotification,
+                (__bridge CFStringRef)kCSCommandNotification,
+                NULL,
+                CFNotificationSuspensionBehaviorDeliverImmediately
+            );
+        }
 
         [[NSNotificationCenter defaultCenter] addObserverForName:UIScreenDidConnectNotification
                                                           object:nil

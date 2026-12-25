@@ -19,4 +19,16 @@ static inline NSString *CSPrefsFilePath(void) {
     return CS_ROOT_PATH_NS(@"/var/mobile/Library/Preferences/com.carsplit.tweak.plist");
 }
 
+static inline NSString *CSCommandFilePath(void) {
+    return CS_ROOT_PATH_NS(@"/var/mobile/Library/Preferences/com.carsplit.tweak.cmd.plist");
+}
+
+static inline NSString *CSStatusFilePath(void) {
+    return CS_ROOT_PATH_NS(@"/var/mobile/Library/Preferences/com.carsplit.tweak.status.plist");
+}
+
+static inline NSString *CSHostStateFilePath(void) {
+    return CS_ROOT_PATH_NS(@"/var/mobile/Library/Preferences/com.carsplit.tweak.hosts.plist");
+}
+
 #endif
